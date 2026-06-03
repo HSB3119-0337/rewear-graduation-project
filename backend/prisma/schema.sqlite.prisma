@@ -1,0 +1,251 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum KycStatus {
+  NOT_SUBMITTED
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum PlanName {
+  GO
+  PRO
+}
+
+enum ProductStatus {
+  AVAILABLE
+  RENTED
+  CLEANING
+  UNAVAILABLE
+}
+
+enum HygieneStatus {
+  CLEANED
+  PENDING_CLEANING
+  FAILED
+}
+
+enum StationStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum RentalType {
+  ON_DEMAND
+  SUBSCRIPTION
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  RENTED
+  RETURN_REQUESTED
+  RETURNED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  UNPAID
+  PAID
+  MOCK_PAID
+}
+
+enum SwapStatus {
+  PENDING
+  APPROVED
+  IN_PROGRESS
+  COMPLETED
+  REJECTED
+  CANCELLED
+}
+
+enum KycDocumentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum StyleKey {
+  PRO_OFFICE
+  PRO_EVENT
+  GO_TRENDY
+  LOCAL_VIBE
+}
+
+enum ProductTagType {
+  OCCASION
+  WEATHER
+  BRAND
+  STYLE
+}
+
+model User {
+  id                   Int          @id @default(autoincrement())
+  fullName             String       @map("full_name")
+  email                String       @unique
+  phone                String
+  passwordHash         String       @map("password_hash")
+  role                 UserRole     @default(USER)
+  kycStatus            KycStatus    @default(NOT_SUBMITTED) @map("kyc_status")
+  subscriptionPlanId   Int?         @map("subscription_plan_id")
+  createdAt            DateTime     @default(now()) @map("created_at")
+  updatedAt            DateTime     @updatedAt @map("updated_at")
+
+  subscriptionPlan SubscriptionPlan? @relation(fields: [subscriptionPlanId], references: [id])
+  orders            Order[]
+  swaps             Swap[]
+  kycDocuments      KycDocument[]
+}
+
+model SubscriptionPlan {
+  id               Int      @id @default(autoincrement())
+  name             PlanName @unique
+  monthlyPrice     Decimal  @map("monthly_price")
+  maxItemsPerMonth Int      @map("max_items_per_month")
+  swapLimit        Int      @map("swap_limit")
+  targetUser       String   @map("target_user")
+  description      String?
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  users User[]
+}
+
+model Product {
+  id               Int           @id @default(autoincrement())
+  name             String
+  brand            String
+  category         String
+  styleKey         StyleKey      @map("style_key")
+  size             String
+  material         String
+  conditionPercent Int           @map("condition_percent")
+  status           ProductStatus @default(AVAILABLE)
+  hygieneStatus    HygieneStatus @default(PENDING_CLEANING) @map("hygiene_status")
+  lastHygieneCheck DateTime?     @map("last_hygiene_check")
+  imageUrl         String        @map("image_url")
+  description      String?
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+
+  tags        ProductTag[]
+  orders      Order[]
+  hygieneLogs HygieneLog[]
+  swapsAsNew  Swap[]       @relation("SwapNewProduct")
+}
+
+model ProductTag {
+  id        Int            @id @default(autoincrement())
+  productId Int            @map("product_id")
+  tagType   ProductTagType @map("tag_type")
+  tagValue  String         @map("tag_value")
+  createdAt DateTime       @default(now()) @map("created_at")
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
+  @@index([tagType, tagValue])
+}
+
+model Station {
+  id           Int           @id @default(autoincrement())
+  name         String
+  district     String
+  address      String
+  latitude     Decimal
+  longitude    Decimal
+  freeDelivery Boolean       @default(true) @map("free_delivery")
+  status       StationStatus @default(ACTIVE)
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
+
+  orders Order[]
+  swaps  Swap[]
+
+  @@index([district])
+}
+
+model Order {
+  id                 Int           @id @default(autoincrement())
+  userId             Int           @map("user_id")
+  productId          Int           @map("product_id")
+  stationId          Int           @map("station_id")
+  rentalType         RentalType    @map("rental_type")
+  startDate          DateTime      @map("start_date")
+  expectedReturnDate DateTime      @map("expected_return_date")
+  actualReturnDate   DateTime?     @map("actual_return_date")
+  status             OrderStatus   @default(PENDING)
+  paymentStatus      PaymentStatus @default(UNPAID) @map("payment_status")
+  createdAt          DateTime      @default(now()) @map("created_at")
+  updatedAt          DateTime      @updatedAt @map("updated_at")
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  station Station @relation(fields: [stationId], references: [id], onDelete: Cascade)
+  swaps   Swap[]  @relation("SwapOldOrder")
+
+  @@index([userId])
+  @@index([productId])
+}
+
+model Swap {
+  id           Int        @id @default(autoincrement())
+  userId       Int        @map("user_id")
+  oldOrderId   Int        @map("old_order_id")
+  newProductId Int        @map("new_product_id")
+  stationId    Int        @map("station_id")
+  status       SwapStatus @default(PENDING)
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  user       User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  oldOrder   Order   @relation("SwapOldOrder", fields: [oldOrderId], references: [id], onDelete: Cascade)
+  newProduct Product @relation("SwapNewProduct", fields: [newProductId], references: [id], onDelete: Cascade)
+  station    Station @relation(fields: [stationId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([oldOrderId])
+}
+
+model KycDocument {
+  id            Int               @id @default(autoincrement())
+  userId        Int               @map("user_id")
+  frontImageUrl String            @map("front_image_url")
+  backImageUrl  String            @map("back_image_url")
+  status        KycDocumentStatus @default(PENDING)
+  reviewedBy    Int?              @map("reviewed_by")
+  reviewedAt    DateTime?         @map("reviewed_at")
+  createdAt     DateTime          @default(now()) @map("created_at")
+  updatedAt     DateTime          @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model HygieneLog {
+  id          Int          @id @default(autoincrement())
+  productId   Int          @map("product_id")
+  checkedDate DateTime     @map("checked_date")
+  status      HygieneStatus
+  note        String?
+  createdBy   Int?         @map("created_by")
+  createdAt   DateTime     @default(now()) @map("created_at")
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
+}
+
